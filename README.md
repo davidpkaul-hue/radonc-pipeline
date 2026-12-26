@@ -53,8 +53,20 @@ python validation_goldstandard_v2.py               # accuracy against both refer
 Results of `v6` are written to `outputs/regeln_v6/`. The second reference coding is
 in `validation/goldstandard_v2.csv` (100 records, coded blinded by language-model agents, not by
 human raters). It contains no author names; the free-text reasons and sources of the coders were
-removed for that reason. Running `validation_goldstandard_v2.py` also needs the pipeline's own
-city assignments for these records, which are not part of this branch.
+removed for that reason. The cities assigned
+by the pipeline and by the institution tags are in `validation/assigned_cities_v5.csv` (earlier
+rules) and `validation/assigned_cities_v6.csv` (corrected rules), without author names or
+affiliations; `gold_cities` in these files is the earlier reference coding.
+
+To reproduce Table 1 of the article (rows `neu neu` of the output):
+
+```bash
+mkdir -p outputs/validation/goldstandard_v2 outputs/regeln_v6/validation
+cp validation/goldstandard_v2.csv outputs/validation/goldstandard_v2/
+cp validation/assigned_cities_v5.csv outputs/validation/validation_sample_v4.csv
+cp validation/assigned_cities_v6.csv outputs/regeln_v6/validation/validation_sample_v4.csv
+python scripts/validation_goldstandard_v2.py
+```
 
 ## Files
 
