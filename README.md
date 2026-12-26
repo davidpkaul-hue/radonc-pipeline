@@ -50,8 +50,11 @@ RADONC_RULES=v6 python manuskript_tabellen.py      # supplementary tables
 python validation_goldstandard_v2.py               # accuracy against both reference codings
 ```
 
-Results of `v6` are written to `outputs/regeln_v6/`. The validation scripts need the coded
-samples, which are not part of this branch.
+Results of `v6` are written to `outputs/regeln_v6/`. The second reference coding is
+in `validation/goldstandard_v2.csv` (100 records, coded blinded by language-model agents, not by
+human raters). It contains no author names; the free-text reasons and sources of the coders were
+removed for that reason. Running `validation_goldstandard_v2.py` also needs the pipeline's own
+city assignments for these records, which are not part of this branch.
 
 ## Files
 
