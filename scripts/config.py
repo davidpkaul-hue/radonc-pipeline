@@ -19,10 +19,21 @@ TABLES = OUTPUTS / "tables"
 for _d in (CACHE, FIGURES, TABLES):
     _d.mkdir(parents=True, exist_ok=True)
 
+# --- Analyse-Korpus --------------------------------------------------------
+# OpenAlex führt Kongress-Abstracts, Errata, Leserbriefe und Nachrufe als
+# type "article". radonc_doctype.py trennt sie ab. Standard: alle Module laufen
+# auf dem bereinigten Korpus (nur Vollartikel). Mit RADONC_CORPUS=all läuft
+# alles wieder auf dem unbereinigten Korpus (Stand Paper B v3).
+ARTICLES_ONLY = os.environ.get("RADONC_CORPUS", "articles").lower() != "all"
+CORPUS_ALL = "refs.jsonl"                    # Merge beider Streams (Modul 1)
+CORPUS_ARTICLES = "refs_articles.jsonl"      # nach Dokumenttyp-Bereinigung
+CORPUS_FILE = CORPUS_ARTICLES if ARTICLES_ONLY else CORPUS_ALL
+SENIOR_CACHE = "radonc_seniors_articles.json" if ARTICLES_ONLY else "radonc_seniors.json"
+
 # --- OpenAlex --------------------------------------------------------------
 # Polite Pool: mailto reicht im Projekt; api_key nur für höhere Limits.
 OPENALEX_BASE = "https://api.openalex.org"
-MAILTO = os.environ.get("OPENALEX_MAILTO", "david.kaul@hmu-potsdam.de")
+MAILTO = os.environ.get("OPENALEX_MAILTO", "")
 OPENALEX_API_KEY = os.environ.get("OPENALEX_API_KEY")   # optional
 PER_PAGE = 200                                          # Paginierung via cursor=*
 
@@ -56,6 +67,7 @@ CH_GERMAN_CITIES = {
     "zurich", "zürich", "bern", "basel", "aarau", "st. gallen", "st gallen",
     "sankt gallen", "luzern", "lucerne", "chur", "winterthur", "baden",
     "frauenfeld", "liestal", "münsterlingen", "muensterlingen",
+    "villigen", "paul scherrer",     # PSI liegt im Aargau (deutschsprachig)
 }
 # Nicht-deutschsprachige CH-Zentren -> ausschließen (frz./ital. Schweiz).
 # Achtung: "fribourg"/"freiburg" hier = CH-Fribourg (frz.); das deutsche
@@ -116,8 +128,11 @@ CITY_GAZETTEER = {
     "Regensburg": ["regensburg"],
     "Leipzig": ["leipzig"],
     "Lübeck": ["lübeck", "luebeck", "lubeck"],
-    "Homburg": ["homburg"],                         # Homburg/Saar
-    "Frankfurt": ["frankfurt"],
+    "Homburg": ["homburg"],                         # Homburg/Saar (nicht Bad Homburg, siehe CITY_COMPOUNDS)
+    "Bad Homburg": ["bad homburg"],
+    "Frankfurt": ["frankfurt"],                     # Frankfurt am Main (nicht Frankfurt (Oder))
+    "Frankfurt (Oder)": ["frankfurt (oder)", "frankfurt/oder", "frankfurt / oder", "frankfurt an der oder",
+                         "frankfurt a.d. oder", "frankfurt (o.)", "frankfurt oder"],
     "Jena": ["jena"],
     "Darmstadt": ["darmstadt"],
     "Gießen": ["gießen", "giessen"],
@@ -163,7 +178,7 @@ CITY_GAZETTEER = {
     "Luzern": ["luzern", "lucerne"],
     "Chur": ["chur"],
     "Winterthur": ["winterthur"],
-    "Villigen": ["villigen", "paul scherrer"],       # PSI (Strings lassen oft "Villigen" weg)
+    "Villigen": ["villigen", "paul scherrer", "paul-scherrer"],   # PSI (Strings lassen oft "Villigen" weg)
     # Nicht-Uni-Standorte / kleinere Zentren (aus Coverage-Audit ergänzt)
     "Bielefeld": ["bielefeld"],
     "Soest": ["soest"],
@@ -189,17 +204,31 @@ CITY_GAZETTEER = {
     "Reutlingen": ["reutlingen"],
     "Minden": ["minden"],
     "Gera": ["gera"],
+    "Potsdam": ["potsdam"],
+    "Mönchengladbach": ["mönchengladbach", "moenchengladbach", "monchengladbach"],
+    "Heidenheim": ["heidenheim"],
+    "Frauenfeld": ["frauenfeld"],
+    "Münsterlingen": ["münsterlingen", "muensterlingen", "munsterlingen"],
 }
 
 # Wenn beide in EINEM String stehen, gewinnt Mannheim (UMM = Med. Fak.
 # Mannheim der Uni Heidelberg) — sonst würde Mannheim Heidelberg zugeschlagen.
 CITY_PRIORITY = {"Heidelberg": ["Mannheim"]}
 
+# Doppelnamen von Einrichtungen, die KEINE zweite Stadt bedeuten. Steht die
+# Stadt (Schlüssel) nur innerhalb eines solchen Doppelnamens im String, wird sie
+# verworfen: "Friedrich-Alexander-Universität Erlangen-Nürnberg" ist Erlangen.
+CITY_COMPOUNDS = {
+    "Nürnberg": [r"erlangen\s*[-–—/]\s*(?:nürnberg|nuernberg|nurnberg|nuremberg)"],
+    "Homburg": [r"bad\s+homburg"],
+    "Frankfurt": [r"frankfurt\s*(?:\(\s*oder\s*\)|/\s*oder|\s+oder\b|an der oder|a\.\s*d\.\s*oder|\(\s*o\.\s*\))"],
+}
+
 # Land je kanonischer Stadt (für Färbung/Aufschlüsselung). Rest = DE.
 AT_CITIES = {"Wien", "Innsbruck", "Graz", "Salzburg", "Linz", "Klagenfurt",
              "Feldkirch", "Wiener Neustadt"}
 CH_CITIES = {"Zürich", "Bern", "Basel", "Aarau", "St. Gallen", "Luzern",
-             "Chur", "Winterthur", "Villigen"}
+             "Chur", "Winterthur", "Villigen", "Frauenfeld", "Münsterlingen"}
 
 
 def country_of(city: str) -> str:
