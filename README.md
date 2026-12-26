@@ -46,6 +46,7 @@ Two rule sets are included and selected with the environment variable `RADONC_RU
 cd scripts
 python radonc_regelvergleich.py v6                 # recompute all results from the cached records
 RADONC_RULES=v6 python figures_paper_v5.py         # figures
+RADONC_RULES=v6 python radonc_ausland_schaetzung.py  # rough estimate of missed moves abroad
 RADONC_RULES=v6 python manuskript_tabellen.py      # supplementary tables
 python validation_goldstandard_v2.py               # accuracy against both reference codings
 ```
