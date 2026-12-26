@@ -23,10 +23,18 @@ import config
 import radonc_common as rc
 
 # Vorkompilierte Wortgrenzen-Regexe je Stadt-Variante.
+# "(?<!new )" hält New Brunswick (New Jersey) von Braunschweig fern.
 _CITY_RE = {
-    canon: [re.compile(rf"\b{re.escape(v)}\b") for v in variants]
+    canon: [re.compile(rf"(?<!new )\b{re.escape(v)}" + (r"\b" if v[-1].isalnum() else "")) for v in variants]
     for canon, variants in config.CITY_GAZETTEER.items()
 }
+_COMPOUND_RE = {
+    canon: [re.compile(p) for p in pats]
+    for canon, pats in config.CITY_COMPOUNDS.items()
+}
+# E-Mail-Adressen am Zeilenende nennen oft eine frühere oder die Heimat-
+# Einrichtung ("...@uni-heidelberg.de" hinter einer Adresse in New York).
+_EMAIL_RE = re.compile(r"\S+@\S+")
 
 
 # Marker der DKTK-Konsortiums-Expansion (P1). NICHT bloßes "dkfz"/"krebsforschung"
@@ -41,12 +49,21 @@ def cities_in_string(s: str) -> set[str]:
     Städte, zählt nur die ZUERST genannte (das eigene Department; die DKTK-
     Zentrale wird typischerweise hinten angehängt -> Phantom-Stadt fällt weg).
     """
-    low = s.lower()
+    low = _EMAIL_RE.sub(" ", s.lower())
     starts = {}
     for canon, regs in _CITY_RE.items():
         pos = min((m.start() for r in regs if (m := r.search(low))), default=None)
         if pos is not None:
             starts[canon] = pos
+    # Doppelnamen (Erlangen-Nürnberg): Stadt nur werten, wenn sie auch außerhalb
+    # des Doppelnamens im String steht.
+    for canon, regs in _COMPOUND_RE.items():
+        if canon in starts and any(r.search(low) for r in regs):
+            rest = low
+            for r in regs:
+                rest = r.sub(" ", rest)
+            if not any(cr.search(rest) for cr in _CITY_RE[canon]):
+                starts.pop(canon)
     found = set(starts)
     # Prioritäts-Regeln (z.B. Mannheim verdrängt Heidelberg im selben String).
     for loser, winners in config.CITY_PRIORITY.items():
@@ -70,8 +87,7 @@ def author_cities(authorship: dict) -> set[str]:
 
 
 def _excl(s: str) -> bool:
-    low = s.lower()
-    return any(x in low for x in rc.EXCL)
+    return rc.is_excluded(s)
 
 
 def author_cities_fallback(authorship: dict) -> set[str]:
@@ -115,7 +131,7 @@ def _author_key(authorship: dict) -> tuple[str | None, tuple[str, str]]:
 
 
 def build_radonc_senior_set(src: str = "refs.jsonl", min_strict: int = 2,
-                            cache: str = "radonc_seniors.json") -> dict:
+                            cache: str = config.SENIOR_CACHE) -> dict:
     """Set 'bekannter Radonc-Senioren': Personen mit >= min_strict strikten
     Radonc-Letztautor-Papern. Robust per author-id UND name_key. Wird gecacht.
     """
@@ -140,7 +156,7 @@ def build_radonc_senior_set(src: str = "refs.jsonl", min_strict: int = 2,
     return seniors
 
 
-def load_senior_set(cache: str = "radonc_seniors.json") -> tuple[set, set]:
+def load_senior_set(cache: str = config.SENIOR_CACHE) -> tuple[set, set]:
     """Lädt das Senior-Set; baut es automatisch, falls der Cache fehlt."""
     if not (config.CACHE / cache).exists():
         print("[geo] Senior-Set-Cache fehlt -> baue neu …")

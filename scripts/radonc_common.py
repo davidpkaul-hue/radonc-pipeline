@@ -16,6 +16,7 @@ from typing import Iterable, Iterator
 import requests
 
 import config
+import regelstand      # leitet Cache und Ausgaben um, wenn RADONC_RULES nicht v5 ist
 
 
 # --- OpenAlex-Client -------------------------------------------------------
@@ -152,13 +153,39 @@ def write_jsonl(path: str | Path, rows: Iterable[dict]) -> int:
     return n
 
 
-def read_jsonl(path: str | Path) -> Iterator[dict]:
+_CORPUS_IDS: set | None = None
+
+
+def _corpus_ids() -> set:
+    """Werk-Kennungen des Analyse-Korpus (einmal je Prozess gelesen)."""
+    global _CORPUS_IDS
+    if _CORPUS_IDS is None:
+        _CORPUS_IDS = {w["id"] for w in read_jsonl(config.CORPUS_FILE, raw=True)}
+    return _CORPUS_IDS
+
+
+def read_jsonl(path: str | Path, raw: bool = False) -> Iterator[dict]:
+    """Liest eine JSONL aus dem Cache.
+
+    Zentrale Weiche für den Analyse-Korpus: Wer "refs.jsonl" anfordert, bekommt
+    config.CORPUS_FILE (Standard: nur Vollartikel), und "titles.jsonl" wird auf
+    die Werke dieses Korpus beschränkt. raw=True umgeht beides (Korpus-Aufbau,
+    Dokumenttyp-Bereinigung, Validierungsstichprobe).
+    """
+    only_ids = None
+    if not raw and config.ARTICLES_ONLY:
+        if str(path) == config.CORPUS_ALL:
+            path = config.CORPUS_FILE
+        elif str(path) == "titles.jsonl":
+            only_ids = _corpus_ids()
     path = config.CACHE / path if not Path(path).is_absolute() else Path(path)
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:
-                yield json.loads(line)
+                rec = json.loads(line)
+                if only_ids is None or rec.get("id") in only_ids:
+                    yield rec
 
 
 def write_json(path: str | Path, obj) -> None:
@@ -183,7 +210,8 @@ DEPT = [
     "particle therap", "proton therap", "proton beam",
     "hadron therap", "heavy ion", "schwerionen",
     "medical physics", "medizinische physik", "radiation physics",
-    "strahlenphysik", "oncoray", "medaustron", "paul scherrer",
+    "strahlenphysik", "oncoray", "medaustron", "paul scherrer", "paul-scherrer",
+    "ion beam therap", "ion-beam therap", "ionenstrahl",   # HIT Heidelberg
 ]
 EXCL = [
     "neuroradiolog", "diagnostic radiolog", "diagnostische radiologie",
@@ -193,12 +221,77 @@ EXCL = [
 ]
 
 
+# "urolog" steckt auch in "neurolog" (Neurology, Neurological Surgery). Der
+# Ausschluss gilt deshalb nur, wenn kein "ne" davorsteht.
+_EXCL_RE = re.compile("|".join(
+    r"(?<!ne)urolog" if x == "urolog" else re.escape(x) for x in EXCL))
+
+
+def is_excluded(raw: str) -> bool:
+    """True, wenn die Zeile zu einem ausgeschlossenen Fach gehört (EXCL)."""
+    return bool(_EXCL_RE.search(raw.lower()))
+
+
+# --- Korrigierter Filter (Regelstand v6, siehe regelstand.py) ---
+# Die Handprüfung (Dezember 2026) zeigte: Zeilen, die nur über "medical physics",
+# "radiation physics" oder "Schwerionen" zählen, sind oft Physikfakultäten,
+# Hochschulinstitute, Bildgebungsphysik oder die GSI. Deshalb drei Gruppen:
+#   DEPT_CLINICAL  Strahlentherapie/Radioonkologie       -> zählt immer
+#   DEPT_FACILITY  Partikeltherapie, OncoRay, PSI u. a.  -> zählt immer
+#   Physik         Medizin-/Strahlenphysik               -> zählt nur mit Bezug zur
+#                  Krankenversorgung oder Onkologie in der Zeile und nicht, wenn sie als
+#                  Physikfakultät, Hochschule, Behörde oder Physik der Radiologie benannt ist
+# "Schwerionen"/"heavy ion" allein (GSI) zählt nicht mehr, "heavy ion therapy" schon.
+DEPT_CLINICAL = [
+    "radiation oncolog", "radiation therap", "radiotherap",
+    "radiooncolog", "radio-oncolog", "radio oncolog",
+    "strahlenther", "strahlenheilkunde", "strahlenklinik",
+    "radioonkolog", "radio-onkolog", "radiation medicine",
+]
+DEPT_FACILITY = [
+    "particle therap", "proton therap", "proton beam", "hadron therap",
+    "ion beam therap", "ion-beam therap", "ionenstrahl",
+    "heavy ion therap", "heavy-ion therap", "heavy ion medical", "schwerionentherap",
+    "oncoray", "medaustron", "paul scherrer", "paul-scherrer",
+]
+_PHYSICS_RE = re.compile(r"medical physics|medizinische physik|radiation physics|strahlenphysik")
+_CARE_RE = re.compile(
+    r"hospital|hôpital|hopital|ospedale|klinik|\bclinics?\b|krankenhaus|spital\b|infirmary|"
+    r"charit[eé]|medical cent(?:er|re)|universitätsmedizin|\bnhs\b|\blkh\b|\bmvz\b|"
+    r"cyberknife|gamma ?knife|oncolog|onkolog|cancer|krebs|dkfz|tumou?r")
+_NOT_CARE_RE = re.compile(
+    r"(?:faculty|department|dept\.?|school|institute) of (?:\w+ and )?physics|"
+    r"(?:fakultät|institut|department) für physik|(?<!medical )(?<!radiation )physics (?:faculty|department)|"
+    r"mathematics and physics|"
+    r"physics in (?:diagnostic )?radiology|physik in der radiologie|radiology\W{1,3}medical physics|"
+    r"applied sciences|fachhochschule|technische hochschule|atomic energy agency|\biaea\b")
+# Konsortialnamen enthalten "cancer"/"krebs", sagen aber nichts über die eigene Abteilung.
+_CONSORTIUM_NAME = re.compile(
+    r"german cancer consortium|german consortium for translational cancer research|"
+    r"deutsche[sn]? konsortium für translationale krebsforschung|\bdktk\b")
+
+
+def _is_radonc_v6(raw: str) -> bool:
+    s = re.sub(r"\S+@\S+", " ", raw.lower())     # E-Mail-Adressen sagen nichts über die Abteilung
+    if any(x in s for x in DEPT_CLINICAL) or any(x in s for x in DEPT_FACILITY):
+        return True
+    if not _PHYSICS_RE.search(s):
+        return False
+    if not _CARE_RE.search(_CONSORTIUM_NAME.sub(" ", s)):
+        return False
+    return any(_PHYSICS_RE.search(seg) and not _NOT_CARE_RE.search(seg) for seg in s.split(";"))
+
+
+def _is_radonc_v5(raw: str) -> bool:
+    s = raw.lower()
+    return any(x in s for x in DEPT)
+
+
 def is_radonc_affiliation(raw: str) -> bool:
     """True, wenn ein raw_affiliation_string zu einem Radonc-Department gehört."""
-    s = raw.lower()
-    if any(x in s for x in EXCL):
+    if is_excluded(raw):
         return False
-    return any(x in s for x in DEPT)
+    return _is_radonc_v6(raw) if regelstand.RO_FILTER_V6 else _is_radonc_v5(raw)
 
 
 # --- Orts- & Namens-Deduplizierung (Wissensbasis 4.1, 4.9, 4.12) -----------

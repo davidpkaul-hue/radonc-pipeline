@@ -1,1 +1,5 @@
 requests>=2.28
+numpy
+matplotlib
+networkx
+python-louvain

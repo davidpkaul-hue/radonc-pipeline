@@ -8,7 +8,7 @@ the disambiguated institution tags. This repository accompanies the methods pape
 > pipeline for affiliation disambiguation and author localisation in radiation
 > oncology.* Preprint, 2026. doi:[Preprint DOI]
 
-> **Scope.** This repository contains only the **core methods pipeline** described in
+> **Scope.** Apart from the additions described under "Branch `paper-v5`", this repository contains only the **core methods pipeline** described in
 > the paper (retrieval, union-corpus construction, the disambiguation/localisation
 > layer, and the deposit snapshot). The downstream analysis modules (hegemony,
 > collaboration, networks, gender, etc.), which belong to separate companion articles,
@@ -30,6 +30,28 @@ the disambiguated institution tags. This repository accompanies the methods pape
 5. **Deposit snapshot** — a slim, frozen corpus snapshot for archiving.
 
 See the paper for the full method and the P1–P7 data-quality catalogue.
+
+## Branch `paper-v5`: code of the follow-up article
+
+This branch adds the analysis scripts of the article on radiation-oncology research in the
+German-speaking countries, 2000–2025 (document types, partner disciplines, network, mobility,
+ties, concentration, seasonality, figures, supplementary tables, validation).
+
+Two rule sets are included and selected with the environment variable `RADONC_RULES`:
+
+- `v5` (default): the earlier radiation-oncology filter and duplicate rule
+- `v6`: the corrected filter and duplicate rule, **used for the current version of the article**
+
+```bash
+cd scripts
+python radonc_regelvergleich.py v6                 # recompute all results from the cached records
+RADONC_RULES=v6 python figures_paper_v5.py         # figures
+RADONC_RULES=v6 python manuskript_tabellen.py      # supplementary tables
+python validation_goldstandard_v2.py               # accuracy against both reference codings
+```
+
+Results of `v6` are written to `outputs/regeln_v6/`. The validation scripts need the coded
+samples, which are not part of this branch.
 
 ## Files
 
